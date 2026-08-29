@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Spam & Phishing Email Classifier</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #121822;
+    --border: #1f2937;
+    --text: #e5e7eb;
+    --muted: #8b9bb0;
+    --accent: #22d3ee;
+    --danger: #ef4444;
+    --safe: #22c55e;
+    --warn: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: 'Segoe UI', Consolas, monospace;
+    background: radial-gradient(circle at top left, #0f1621, var(--bg));
+    color: var(--text);
+    min-height: 100vh;
+    padding: 32px;
+  }
+  .header {
+    text-align: center;
+    margin-bottom: 28px;
+  }
+  .header h1 {
+    font-size: 26px;
+    letter-spacing: 1px;
+    margin: 0;
+    color: var(--accent);
+  }
+  .header p {
+    color: var(--muted);
+    margin-top: 6px;
+    font-size: 14px;
+  }
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+  @media (max-width: 850px) {
+    .container { grid-template-columns: 1fr; }
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+  }
+  .panel h2 {
+    font-size: 15px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+    margin-top: 0;
+    margin-bottom: 16px;
+  }
+  label {
+    display: block;
+    font-size: 13px;
+    color: var(--muted);
+    margin: 14px 0 6px;
+  }
+  input, textarea {
+    width: 100%;
+    background: #0b1119;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 10px 12px;
+    font-family: inherit;
+    font-size: 14px;
+  }
+  textarea { min-height: 110px; resize: vertical; }
+  input:focus, textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  button {
+    margin-top: 20px;
+    width: 100%;
+    padding: 12px;
+    background: var(--accent);
+    color: #04121a;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  button:hover { opacity: 0.9; }
+  .verdict {
+    text-align: center;
+    padding: 20px;
+    border-radius: 10px;
+    margin-bottom: 20px;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 1px;
+  }
+  .verdict.spam { background: rgba(239,68,68,0.12); color: var(--danger); border: 1px solid var(--danger); }
+  .verdict.ham { background: rgba(34,197,94,0.12); color: var(--safe); border: 1px solid var(--safe); }
+  .prob-bar-track {
+    background: #0b1119;
+    border-radius: 6px;
+    height: 10px;
+    overflow: hidden;
+    margin-top: 8px;
+  }
+  .prob-bar-fill {
+    height: 100%;
+    transition: width 0.4s ease;
+  }
+  .scores {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin: 18px 0;
+  }
+  .score-card {
+    background: #0b1119;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    text-align: center;
+  }
+  .score-card .label { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+  .score-card .value { font-size: 22px; font-weight: 700; margin-top: 4px; }
+  .reasons { margin-top: 10px; }
+  .reasons li {
+    background: #0b1119;
+    border-left: 3px solid var(--warn);
+    padding: 8px 12px;
+    margin-bottom: 8px;
+    border-radius: 4px;
+    font-size: 13px;
+    list-style: none;
+  }
+  .placeholder {
+    color: var(--muted);
+    text-align: center;
+    padding: 60px 20px;
+    font-size: 14px;
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🛡 SPAM & PHISHING EMAIL CLASSIFIER</h1>
+  <p>NLP-based detection · Urgency analysis · Link inspection · Sender spoofing check</p>
+</div>
+
+<div class="container">
+  <div class="panel">
+    <h2>Email Input</h2>
+    <label>Subject</label>
+    <input type="text" id="subject" placeholder="e.g. Verify your account now">
+
+    <label>Message Body</label>
+    <textarea id="message" placeholder="Paste the email body here..."></textarea>
+
+    <label>Sender Display Name</label>
+    <input type="text" id="sender_name" placeholder="e.g. PayPal Support">
+
+    <label>Sender Email Address</label>
+    <input type="text" id="sender_email" placeholder="e.g. support@paypa1-security.com">
+
+    <button onclick="analyzeEmail()">Analyze Email</button>
+  </div>
+
+  <div class="panel" id="resultPanel">
+    <h2>Result</h2>
+    <div class="placeholder">Submit an email on the left to see the analysis here.</div>
+  </div>
+</div>
+
+<script>
+async function analyzeEmail() {
+  const subject = document.getElementById('subject').value;
+  const message = document.getElementById('message').value;
+  const sender_name = document.getElementById('sender_name').value;
+  const sender_email = document.getElementById('sender_email').value;
+
+  const resultPanel = document.getElementById('resultPanel');
+  resultPanel.innerHTML = '<h2>Result</h2><div class="placeholder">Analyzing...</div>';
+
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000); // 15s timeout
+
+    const res = await fetch('/predict', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({subject, message, sender_name, sender_email}),
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId);
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Server returned ${res.status}: ${errText.substring(0, 300)}`);
+    }
+
+    const data = await res.json();
+
+    const isSpam = data.prediction === 'spam';
+    const barColor = isSpam ? '#ef4444' : '#22c55e';
+    let reasonsHtml = data.reasons.map(r => `<li>${r}</li>`).join('');
+
+    resultPanel.innerHTML = `
+      <h2>Result</h2>
+      <div class="verdict ${isSpam ? 'spam' : 'ham'}">
+        ${isSpam ? '🚨 SPAM / PHISHING' : '✅ LEGITIMATE (HAM)'}
+      </div>
+      <label>Spam Probability: ${data.spam_probability}%</label>
+      <div class="prob-bar-track">
+        <div class="prob-bar-fill" style="width:${data.spam_probability}%; background:${barColor};"></div>
+      </div>
+      <div class="scores">
+        <div class="score-card"><div class="label">Urgency</div><div class="value">${data.urgency_score}</div></div>
+        <div class="score-card"><div class="label">Link Risk</div><div class="value">${data.suspicious_link_score}</div></div>
+        <div class="score-card"><div class="label">Spoof Risk</div><div class="value">${data.spoof_score}</div></div>
+      </div>
+      <label>Detection Reasons</label>
+      <ul class="reasons">${reasonsHtml}</ul>
+    `;
+  } catch (err) {
+    resultPanel.innerHTML = `
+      <h2>Result</h2>
+      <div class="verdict spam">⚠️ Request Failed</div>
+      <p style="color:#8b9bb0; font-size:13px;">${err.message}</p>
+      <p style="color:#8b9bb0; font-size:12px;">Check the terminal running app.py for a traceback.</p>
+    `;
+  }
+}
+</script>
+
+</body>
+</html>

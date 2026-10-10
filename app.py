@@ -1,11 +1,23 @@
 from flask import Flask, render_template, request, jsonify
 import joblib
-from utils import clean_text, urgency_score, extract_urls, suspicious_link_score, spoof_score
+import io
+
+from utils import (
+    clean_text,
+    urgency_score,
+    extract_urls,
+    suspicious_link_score,
+    spoof_score,
+    extract_text_from_pdf,
+    extract_email_fields,
+    parse_eml_file,
+)
 
 app = Flask(__name__)
 
 model = joblib.load("spam_model.pkl")
 vectorizer = joblib.load("vectorizer.pkl")
+
 
 def predict_email(subject, message, sender_name="", sender_email=""):
     full_text = (subject or "") + " " + (message or "")
@@ -41,9 +53,21 @@ def predict_email(subject, message, sender_name="", sender_email=""):
         "detected_urls": urls
     }
 
+
+@app.before_request
+def log_request():
+    print(f">>> {request.method} {request.path}", flush=True)
+
+
+@app.route("/ping")
+def ping():
+    return "flask-ok: this response came from the app.py you just started"
+
+
 @app.route("/")
 def home():
     return render_template("index.html")
+
 
 @app.route("/predict", methods=["POST"])
 def predict():
@@ -56,5 +80,39 @@ def predict():
     )
     return jsonify(result)
 
+
+@app.route("/predict_file", methods=["POST"])
+def predict_file():
+    if 'file' not in request.files:
+        return jsonify({"error": "No file uploaded"}), 400
+
+    file = request.files['file']
+    filename = file.filename.lower()
+
+    try:
+        if filename.endswith('.pdf'):
+            raw_text = extract_text_from_pdf(io.BytesIO(file.read()))
+            fields = extract_email_fields(raw_text)
+        elif filename.endswith('.eml'):
+            fields = parse_eml_file(file.read())
+        elif filename.endswith('.txt'):
+            raw_text = file.read().decode('utf-8', errors='ignore')
+            fields = extract_email_fields(raw_text)
+        else:
+            return jsonify({"error": "Unsupported file type. Please upload a .pdf, .eml, or .txt file."}), 400
+    except Exception as e:
+        return jsonify({"error": f"Could not read file: {str(e)}"}), 400
+
+    result = predict_email(
+        subject=fields['subject'],
+        message=fields['body'],
+        sender_name=fields['sender_name'],
+        sender_email=fields['sender_email']
+    )
+    result['extracted'] = fields
+    return jsonify(result)
+
+
 if __name__ == "__main__":
-    app.run(debug=True)
+    # New port + no auto-reloader: avoids the stuck old process on 5000
+    app.run(debug=True, use_reloader=False, port=5001)

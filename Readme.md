@@ -102,7 +102,7 @@ Trained/tested on an 80/20 stratified split of 33,716 emails (17,171 spam / 16,5
 
 ---
 
-## 👤 Author
+## 👤 Team RLBRK
 
 Built as an academic NLP project demonstrating spam/phishing detection using classical machine learning and rule-based heuristics.
 

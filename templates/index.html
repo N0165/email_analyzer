@@ -69,7 +69,7 @@
     color: var(--muted);
     margin: 14px 0 6px;
   }
-  input, textarea {
+  input[type="text"], textarea {
     width: 100%;
     background: #0b1119;
     border: 1px solid var(--border);
@@ -83,6 +83,15 @@
   input:focus, textarea:focus {
     outline: none;
     border-color: var(--accent);
+  }
+  input[type="file"] {
+    width: 100%;
+    padding: 10px;
+    background: #0b1119;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 13px;
   }
   button {
     margin-top: 20px;
@@ -98,6 +107,21 @@
     font-size: 14px;
   }
   button:hover { opacity: 0.9; }
+  .tab-btn {
+    margin-top: 0;
+    flex: 1;
+    background: #1c2530;
+    color: var(--text);
+  }
+  .tab-btn.active {
+    background: var(--accent);
+    color: #04121a;
+  }
+  .tab-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
   .verdict {
     text-align: center;
     padding: 20px;
@@ -135,7 +159,7 @@
   }
   .score-card .label { font-size: 11px; color: var(--muted); text-transform: uppercase; }
   .score-card .value { font-size: 22px; font-weight: 700; margin-top: 4px; }
-  .reasons { margin-top: 10px; }
+  .reasons { margin-top: 10px; padding-left: 0; }
   .reasons li {
     background: #0b1119;
     border-left: 3px solid var(--warn);
@@ -144,6 +168,15 @@
     border-radius: 4px;
     font-size: 13px;
     list-style: none;
+  }
+  .extracted-box {
+    background: #0b1119;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 14px;
   }
   .placeholder {
     color: var(--muted);
@@ -162,20 +195,35 @@
 
 <div class="container">
   <div class="panel">
-    <h2>Email Input</h2>
-    <label>Subject</label>
-    <input type="text" id="subject" placeholder="e.g. Verify your account now">
+    <div class="tab-row">
+      <button type="button" id="tabManualBtn" class="tab-btn active" onclick="switchTab('manual')">Type Manually</button>
+      <button type="button" id="tabUploadBtn" class="tab-btn" onclick="switchTab('upload')">Upload Email</button>
+    </div>
 
-    <label>Message Body</label>
-    <textarea id="message" placeholder="Paste the email body here..."></textarea>
+    <div id="manualTab">
+      <label>Subject</label>
+      <input type="text" id="subject" placeholder="e.g. Verify your account now">
 
-    <label>Sender Display Name</label>
-    <input type="text" id="sender_name" placeholder="e.g. PayPal Support">
+      <label>Message Body</label>
+      <textarea id="message" placeholder="Paste the email body here..."></textarea>
 
-    <label>Sender Email Address</label>
-    <input type="text" id="sender_email" placeholder="e.g. support@paypa1-security.com">
+      <label>Sender Display Name</label>
+      <input type="text" id="sender_name" placeholder="e.g. PayPal Support">
 
-    <button onclick="analyzeEmail()">Analyze Email</button>
+      <label>Sender Email Address</label>
+      <input type="text" id="sender_email" placeholder="e.g. support@paypa1-security.com">
+
+      <button onclick="analyzeEmail()">Analyze Email</button>
+    </div>
+
+    <div id="uploadTab" style="display:none;">
+      <label>Upload Email File</label>
+      <p style="color:var(--muted); font-size:12px; margin:0 0 10px;">
+        Accepts .pdf (printed/exported email), .eml, or .txt
+      </p>
+      <input type="file" id="fileInput" accept=".pdf,.eml,.txt">
+      <button onclick="analyzeFile()">Analyze Uploaded Email</button>
+    </div>
   </div>
 
   <div class="panel" id="resultPanel">
@@ -185,6 +233,60 @@
 </div>
 
 <script>
+function switchTab(tab) {
+  const manualBtn = document.getElementById('tabManualBtn');
+  const uploadBtn = document.getElementById('tabUploadBtn');
+  document.getElementById('manualTab').style.display = tab === 'manual' ? 'block' : 'none';
+  document.getElementById('uploadTab').style.display = tab === 'upload' ? 'block' : 'none';
+  manualBtn.classList.toggle('active', tab === 'manual');
+  uploadBtn.classList.toggle('active', tab === 'upload');
+}
+
+function renderResult(data, extracted) {
+  const resultPanel = document.getElementById('resultPanel');
+  const isSpam = data.prediction === 'spam';
+  const barColor = isSpam ? '#ef4444' : '#22c55e';
+  const reasonsHtml = data.reasons.map(function(r) { return '<li>' + r + '</li>'; }).join('');
+
+  let extractedHtml = '';
+  if (extracted) {
+    extractedHtml =
+      '<label>Detected From Upload</label>' +
+      '<div class="extracted-box">' +
+        '<div><strong>Subject:</strong> ' + (extracted.subject || '(not found)') + '</div>' +
+        '<div><strong>Sender:</strong> ' + (extracted.sender_name || '(not found)') +
+        ' &lt;' + (extracted.sender_email || 'unknown') + '&gt;</div>' +
+      '</div>';
+  }
+
+  resultPanel.innerHTML =
+    '<h2>Result</h2>' +
+    extractedHtml +
+    '<div class="verdict ' + (isSpam ? 'spam' : 'ham') + '">' +
+      (isSpam ? '🚨 SPAM / PHISHING' : '✅ LEGITIMATE (HAM)') +
+    '</div>' +
+    '<label>Spam Probability: ' + data.spam_probability + '%</label>' +
+    '<div class="prob-bar-track">' +
+      '<div class="prob-bar-fill" style="width:' + data.spam_probability + '%; background:' + barColor + ';"></div>' +
+    '</div>' +
+    '<div class="scores">' +
+      '<div class="score-card"><div class="label">Urgency</div><div class="value">' + data.urgency_score + '</div></div>' +
+      '<div class="score-card"><div class="label">Link Risk</div><div class="value">' + data.suspicious_link_score + '</div></div>' +
+      '<div class="score-card"><div class="label">Spoof Risk</div><div class="value">' + data.spoof_score + '</div></div>' +
+    '</div>' +
+    '<label>Detection Reasons</label>' +
+    '<ul class="reasons">' + reasonsHtml + '</ul>';
+}
+
+function showError(message) {
+  const resultPanel = document.getElementById('resultPanel');
+  resultPanel.innerHTML =
+    '<h2>Result</h2>' +
+    '<div class="verdict spam">⚠️ Request Failed</div>' +
+    '<p style="color:#8b9bb0; font-size:13px;">' + message + '</p>' +
+    '<p style="color:#8b9bb0; font-size:12px;">Check the terminal running app.py for a traceback.</p>';
+}
+
 async function analyzeEmail() {
   const subject = document.getElementById('subject').value;
   const message = document.getElementById('message').value;
@@ -195,52 +297,62 @@ async function analyzeEmail() {
   resultPanel.innerHTML = '<h2>Result</h2><div class="placeholder">Analyzing...</div>';
 
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000); // 15s timeout
-
     const res = await fetch('/predict', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({subject, message, sender_name, sender_email}),
-      signal: controller.signal
+      body: JSON.stringify({subject: subject, message: message, sender_name: sender_name, sender_email: sender_email})
     });
-    clearTimeout(timeoutId);
 
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Server returned ${res.status}: ${errText.substring(0, 300)}`);
+    const rawText = await res.text();
+    let data;
+    try {
+      data = JSON.parse(rawText);
+    } catch (parseErr) {
+      throw new Error('Server returned status ' + res.status + ' with a non-JSON response. Check the terminal for a traceback.');
     }
 
-    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || ('Server returned ' + res.status));
+    }
 
-    const isSpam = data.prediction === 'spam';
-    const barColor = isSpam ? '#ef4444' : '#22c55e';
-    let reasonsHtml = data.reasons.map(r => `<li>${r}</li>`).join('');
-
-    resultPanel.innerHTML = `
-      <h2>Result</h2>
-      <div class="verdict ${isSpam ? 'spam' : 'ham'}">
-        ${isSpam ? '🚨 SPAM / PHISHING' : '✅ LEGITIMATE (HAM)'}
-      </div>
-      <label>Spam Probability: ${data.spam_probability}%</label>
-      <div class="prob-bar-track">
-        <div class="prob-bar-fill" style="width:${data.spam_probability}%; background:${barColor};"></div>
-      </div>
-      <div class="scores">
-        <div class="score-card"><div class="label">Urgency</div><div class="value">${data.urgency_score}</div></div>
-        <div class="score-card"><div class="label">Link Risk</div><div class="value">${data.suspicious_link_score}</div></div>
-        <div class="score-card"><div class="label">Spoof Risk</div><div class="value">${data.spoof_score}</div></div>
-      </div>
-      <label>Detection Reasons</label>
-      <ul class="reasons">${reasonsHtml}</ul>
-    `;
+    renderResult(data);
   } catch (err) {
-    resultPanel.innerHTML = `
-      <h2>Result</h2>
-      <div class="verdict spam">⚠️ Request Failed</div>
-      <p style="color:#8b9bb0; font-size:13px;">${err.message}</p>
-      <p style="color:#8b9bb0; font-size:12px;">Check the terminal running app.py for a traceback.</p>
-    `;
+    showError(err.message);
+  }
+}
+
+async function analyzeFile() {
+  const fileInput = document.getElementById('fileInput');
+  const resultPanel = document.getElementById('resultPanel');
+
+  if (!fileInput.files.length) {
+    alert('Please choose a file first.');
+    return;
+  }
+
+  resultPanel.innerHTML = '<h2>Result</h2><div class="placeholder">Analyzing uploaded file...</div>';
+
+  const formData = new FormData();
+  formData.append('file', fileInput.files[0]);
+
+  try {
+    const res = await fetch('/predict_file', { method: 'POST', body: formData });
+    const rawText = await res.text();
+
+    let data;
+    try {
+      data = JSON.parse(rawText);
+    } catch (parseErr) {
+      throw new Error('Server returned status ' + res.status + ' with a non-JSON response (likely a crash page). Check the terminal for a traceback.');
+    }
+
+    if (!res.ok) {
+      throw new Error(data.error || ('Server returned ' + res.status));
+    }
+
+    renderResult(data, data.extracted);
+  } catch (err) {
+    showError(err.message);
   }
 }
 </script>

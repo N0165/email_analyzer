@@ -1,8 +1,12 @@
 import re
 import pandas as pd
 from urllib.parse import urlparse
+import email as email_lib
+from email import policy
 
-# ---------- TEXT CLEANING ----------
+# ============================================================
+# TEXT CLEANING
+# ============================================================
 def clean_text(text):
     if pd.isna(text):
         text = ""
@@ -12,7 +16,9 @@ def clean_text(text):
     text = re.sub(r'\s+', ' ', text).strip()
     return text
 
-# ---------- URGENCY DETECTION ----------
+# ============================================================
+# URGENCY DETECTION
+# ============================================================
 urgency_keywords = [
     'urgent', 'immediately', 'act now', 'verify your account', 'suspended',
     'limited time', 'click here', 'confirm your identity', 'password expires',
@@ -25,7 +31,9 @@ def urgency_score(text):
     text = text.lower()
     return sum(1 for phrase in urgency_keywords if phrase in text)
 
-# ---------- LINK EXTRACTION & SCORING ----------
+# ============================================================
+# LINK EXTRACTION & SCORING
+# ============================================================
 url_pattern = re.compile(
     r'(https?://[^\s]+|www\.[^\s]+|\b[a-z0-9-]+\.(?:com|net|org|ru|info|xyz|ly)(?:/[^\s]*)?)',
     re.IGNORECASE
@@ -105,7 +113,9 @@ def suspicious_link_score(urls):
 
     return score
 
-# ---------- SENDER SPOOFING ----------
+# ============================================================
+# SENDER SPOOFING
+# ============================================================
 def spoof_score(display_name, sender_email):
     score = 0
     if not sender_email or '@' not in sender_email:
@@ -132,3 +142,86 @@ def spoof_score(display_name, sender_email):
         score += 1
 
     return score
+
+# ============================================================
+# EMAIL FIELD EXTRACTION (for uploaded files)
+# ============================================================
+def extract_text_from_pdf(file_stream):
+    import pdfplumber
+    text = ""
+    with pdfplumber.open(file_stream) as pdf:
+        for page in pdf.pages:
+            page_text = page.extract_text()
+            if page_text:
+                text += page_text + "\n"
+    return text
+
+def extract_email_fields(raw_text):
+    """
+    Best-effort extraction of subject/sender/body from plain text
+    (e.g. a printed/PDF-exported email, or pasted headers).
+    Falls back gracefully if a field isn't found.
+    """
+    subject = ""
+    sender_name = ""
+    sender_email = ""
+
+    subject_match = re.search(r'Subject\s*:\s*(.+)', raw_text, re.IGNORECASE)
+    if subject_match:
+        subject = subject_match.group(1).strip()
+
+    from_match = re.search(r'From\s*:\s*(.+)', raw_text, re.IGNORECASE)
+    if from_match:
+        from_line = from_match.group(1).strip()
+        email_in_line = re.search(r'([\w\.\-+]+@[\w\.\-]+)', from_line)
+        if email_in_line:
+            sender_email = email_in_line.group(1).strip('<>').strip()
+            sender_name = from_line.replace(email_in_line.group(0), '').strip(' <>')
+        else:
+            sender_name = from_line
+
+    header_block = re.search(
+        r'(From\s*:.*\n|Subject\s*:.*\n|To\s*:.*\n|Date\s*:.*\n|Sent\s*:.*\n)+',
+        raw_text, re.IGNORECASE
+    )
+    if header_block:
+        body = raw_text[header_block.end():].strip()
+    else:
+        body = raw_text.strip()
+
+    return {
+        "subject": subject,
+        "sender_name": sender_name,
+        "sender_email": sender_email,
+        "body": body
+    }
+
+def parse_eml_file(file_bytes):
+    """Parses a real .eml file using Python's built-in email parser."""
+    msg = email_lib.message_from_bytes(file_bytes, policy=policy.default)
+
+    subject = msg.get('Subject', '') or ''
+    from_header = msg.get('From', '') or ''
+
+    sender_name = ""
+    sender_email = ""
+    email_match = re.search(r'([\w\.\-+]+@[\w\.\-]+)', from_header)
+    if email_match:
+        sender_email = email_match.group(1).strip('<>')
+        sender_name = from_header.replace(email_match.group(0), '').strip(' <>"')
+
+    body = ""
+    if msg.is_multipart():
+        for part in msg.walk():
+            if part.get_content_type() == 'text/plain':
+                body = part.get_content()
+                break
+    else:
+        body = msg.get_content()
+
+    return {
+        "subject": subject,
+        "sender_name": sender_name,
+        "sender_email": sender_email,
+        "body": body
+    }
